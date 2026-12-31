@@ -8,6 +8,8 @@ import (
 type ScanRes struct {
 	Generated string
 	Passed    bool
+	ErrorType string // empty when the scan passed
+	Reason    string // empty when the scan passed
 }
 
 func PrintInfo(info string) {
