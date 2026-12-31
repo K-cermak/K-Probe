@@ -73,13 +73,9 @@ func ScanStart(command string) {
 
 	helpers.PrintInfo("Running " + helpers.IntToStr(scanCount) + " scan(s)")
 
-	ignoreSslStr := db.GetValue("ignore_ssl_errors")
-	ignoreSsl := false
-	if ignoreSslStr == "true" {
-		ignoreSsl = true
-	}
+	ignoreSsl := ignoreSslErrors()
 
-	scanResults := make(map[string]bool)
+	scanResults := make(map[string]utils.CheckResult)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
@@ -95,15 +91,9 @@ func ScanStart(command string) {
 
 			helpers.PrintInfo("Starting scan " + s.Name)
 
-			var result bool
-			switch s.Type {
-			case "ping":
-				result = utils.PingAddress(s.Address, s.Timeout, false)
-			case "http":
-				result = utils.CheckHTTP(s.Address, s.Timeout, s.StatusCode, s.Variables, s.Expression, ignoreSsl, false)
-			}
+			result := runScan(s, ignoreSsl, false)
 
-			helpers.PrintSuccess("Scan " + s.Name + " finished (" + helpers.BoolToState(result) + ")")
+			helpers.PrintSuccess("Scan " + s.Name + " finished (" + helpers.ResultState(result.Passed, result.Reason) + ")")
 
 			mu.Lock()
 			scanResults[s.Name] = result
@@ -115,13 +105,11 @@ func ScanStart(command string) {
 
 	scanSuccessfull := 0
 
-	for name, success := range scanResults {
-		if success {
+	for name, result := range scanResults {
+		if result.Passed {
 			scanSuccessfull++
-			db.AddScanRes(name, true)
-		} else {
-			db.AddScanRes(name, false)
 		}
+		db.AddScanRes(name, result.Passed, result.Type, result.Reason)
 	}
 
 	if scanSuccessfull == scanCount {
@@ -135,4 +123,20 @@ func ScanStart(command string) {
 	helpers.PrintInfo("Deleting old scan results")
 	db.DeleteOldScanRes()
 	helpers.PrintSuccess("Old scan results deleted")
+}
+
+// runScan runs a single scan; verbose prints the details of each step.
+func runScan(s helpers.Scan, ignoreSsl bool, verbose bool) utils.CheckResult {
+	switch s.Type {
+	case "ping":
+		return utils.PingAddress(s.Address, s.Timeout, verbose)
+	case "http":
+		return utils.CheckHTTP(s.Address, s.Timeout, s.StatusCode, s.Variables, s.Expression, ignoreSsl, verbose)
+	}
+
+	return utils.Fail(utils.TypeConfig, "Unknown scan type "+s.Type)
+}
+
+func ignoreSslErrors() bool {
+	return db.GetValue("ignore_ssl_errors") == "true"
 }

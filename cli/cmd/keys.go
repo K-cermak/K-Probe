@@ -59,6 +59,13 @@ func ViewKeys(key string) {
 		fmt.Println("    \033[3mEnables or disables the /editor web endpoint.\033[0m")
 	}
 
+	if key == "all" || key == "api_show_reason" {
+		found = true
+		fmt.Println("\033[1m*api_show_reason\033[0m")
+		fmt.Println(" -> " + db.GetValue("api_show_reason"))
+		fmt.Println("    \033[3mWhether the /status endpoint includes the failure reason. It may reveal internal details such as hostnames or IP addresses.\033[0m")
+	}
+
 	if key == "all" || key == "ping_retries" {
 		found = true
 		fmt.Println("\033[1m*ping_retries\033[0m")
@@ -129,6 +136,14 @@ func SetKeys(key string, value string) {
 		}
 
 		db.InsertValue("editor_endpoint", value)
+		helpers.PrintInfo("Run <sudo kprobe api restart> to apply the change")
+
+	case "api_show_reason":
+		if value != "true" && value != "false" {
+			helpers.PrintError(true, "api_show_reason must be true or false")
+		}
+
+		db.InsertValue("api_show_reason", value)
 		helpers.PrintInfo("Run <sudo kprobe api restart> to apply the change")
 
 	case "ping_retries":

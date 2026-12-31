@@ -16,11 +16,11 @@ func PingTest(address string, timeout string) {
 	}
 
 	helpers.PrintInfo("Pinging " + address + " with timeout " + timeout + " ms")
-	ret := utils.PingAddress(address, count, true)
-	if ret {
+	res := utils.PingAddress(address, count, true)
+	if res.Passed {
 		helpers.PrintSuccess("Ping successful")
 	} else {
-		helpers.PrintWarning("Ping failed")
+		helpers.PrintWarning("Ping failed: " + res.Reason)
 	}
 }
 
@@ -30,19 +30,35 @@ func HttpTest(address string, timeout string) {
 		helpers.PrintError(true, "Invalid timeout value (must be between 0 and 30000 ms)")
 	}
 
-	ignoreSslStr := db.GetValue("ignore_ssl_errors")
-	ignoreSsl := false
-	if ignoreSslStr == "true" {
-		ignoreSsl = true
-	}
+	verbose := db.GetValue("output_http_info") == "true"
 
 	helpers.PrintInfo("Performing HTTP request to " + address + " with timeout " + timeout + " ms")
-	ret := utils.CheckHTTP(address, count, "", nil, "", ignoreSsl, true)
-	if ret {
+	res := utils.CheckHTTP(address, count, "", nil, "", ignoreSslErrors(), verbose)
+	if res.Passed {
 		helpers.PrintSuccess("HTTP request successful")
 	} else {
-		helpers.PrintWarning("HTTP request failed")
+		helpers.PrintWarning("HTTP request failed: " + res.Reason)
 	}
+}
+
+// ScanTest runs a single configured scan with detailed output, without saving the result.
+func ScanTest(scanName string) {
+	for _, scan := range db.GetScans() {
+		if scan.Name != scanName {
+			continue
+		}
+
+		helpers.PrintInfo("Running scan " + scan.Name + " (" + scan.Type + " " + scan.Address + ")")
+		res := runScan(scan, ignoreSslErrors(), true)
+		if res.Passed {
+			helpers.PrintSuccess("Scan " + scan.Name + " passed")
+		} else {
+			helpers.PrintWarning("Scan " + scan.Name + " failed [" + res.Type + "]: " + res.Reason)
+		}
+		return
+	}
+
+	helpers.PrintError(true, "Scan "+scanName+" not found in the database")
 }
 
 func ApiTest(testType string) {

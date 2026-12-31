@@ -34,6 +34,12 @@ func main() {
 		return
 	}
 
+	// db migrate
+	if helpers.ArgsMatch(args, []string{"*", "db", "migrate"}) {
+		cmd.MigrateDatabase()
+		return
+	}
+
 	// db reset
 	if helpers.ArgsMatch(args, []string{"*", "db", "reset"}) {
 		cmd.ResetDatabase()
@@ -80,6 +86,12 @@ func main() {
 	// test http <address> <timeout_ms>
 	if helpers.ArgsMatch(args, []string{"*", "test", "http", "*", "*"}) {
 		cmd.HttpTest(args[3], args[4])
+		return
+	}
+
+	// test scan <scan_name>
+	if helpers.ArgsMatch(args, []string{"*", "test", "scan", "*"}) {
+		cmd.ScanTest(args[3])
 		return
 	}
 

@@ -15,11 +15,47 @@ import (
 
 // Default for testing. Override in build process using: go build -ldflags "-X KProbeCLI/db.dbPath=/opt/kprobe/db.sqlite"
 var dbPath = "db.sqlite"
-const dbVersion = "v1.1"
+const dbVersion = "v2.2"
+
+// migration upgrades the schema from one database version to the next.
+type migration struct {
+	from    string
+	to      string
+	queries []string
+}
+
+// Migrations are applied in a chain until dbVersion is reached, so a new version only appends one step.
+var migrations = []migration{
+	{
+		from: "v1.1",
+		to:   "v2.2",
+		queries: []string{
+			`ALTER TABLE history ADD COLUMN error_type VARCHAR(32);`,
+			`ALTER TABLE history ADD COLUMN reason TEXT;`,
+			`INSERT INTO keys (name, value) VALUES ('api_show_reason', 'false') ON CONFLICT(name) DO NOTHING;`,
+		},
+	},
+}
 
 var DB *sql.DB
 
 func connectDatabase() {
+	openDatabase()
+
+	version := GetDatabaseVersion()
+	if version == dbVersion {
+		return
+	}
+
+	if CanMigrate(version) {
+		helpers.PrintError(true, "Database version "+version+" is outdated, the application was probably upgraded. Run <sudo kprobe db migrate> to upgrade the database.")
+	}
+
+	helpers.PrintError(true, "Database version "+version+" is not supported by this application (expected "+dbVersion+"). Run <kprobe db reset> to reinitialize the database.")
+}
+
+// openDatabase connects without checking the schema version, which migration needs.
+func openDatabase() {
 	if !DatabaseExist() {
 		helpers.PrintError(true, "Database does not exist, run <kprobe db init> first")
 	}
@@ -29,10 +65,6 @@ func connectDatabase() {
 	DB, err = sql.Open("sqlite", dbPath)
 	if err != nil {
 		helpers.PrintError(true, "Failed to connect to database ("+err.Error()+")")
-	}
-
-	if !DatabaseVersionCheck() {
-		helpers.PrintError(true, "Database version mismatch, the application was probably upgraded. Database migration is not supported, run <kprobe db reset> to reinitialize the database.")
 	}
 }
 
@@ -83,6 +115,8 @@ func InitDatabase() {
 		scan_name VARCHAR(32) NOT NULL,
 		generated DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		passed BOOLEAN NOT NULL,
+		error_type VARCHAR(32),
+		reason TEXT,
 		delete_after DATETIME NOT NULL,
 		PRIMARY KEY (scan_name, generated)
 	);`
@@ -101,6 +135,7 @@ func InitDatabase() {
 
 	InsertValue("api_port", "80")
 	InsertValue("editor_endpoint", "true")
+	InsertValue("api_show_reason", "false")
 
 	InsertValue("ping_retries", "5")
 	InsertValue("ignore_ssl_errors", "false")
@@ -121,13 +156,19 @@ func InitDatabase() {
 	}
 }
 
-func DatabaseVersionCheck() bool {
+// CurrentVersion returns the database version this application expects.
+func CurrentVersion() string {
+	return dbVersion
+}
+
+// GetDatabaseVersion returns the schema version stored in the database.
+func GetDatabaseVersion() string {
 	if DB == nil {
-		connectDatabase()
+		openDatabase()
 	}
 
 	var dbRealVersion string
-	
+
 	query := `
 	SELECT value
 	FROM keys
@@ -139,7 +180,70 @@ func DatabaseVersionCheck() bool {
 		helpers.PrintError(true, "Failed to get database version ("+err.Error()+")")
 	}
 
-	return dbRealVersion == dbVersion
+	return dbRealVersion
+}
+
+// CanMigrate reports whether a chain of migrations leads from the version to dbVersion.
+func CanMigrate(version string) bool {
+	for version != dbVersion {
+		step, found := findMigration(version)
+		if !found {
+			return false
+		}
+		version = step.to
+	}
+
+	return true
+}
+
+func findMigration(from string) (migration, bool) {
+	for _, m := range migrations {
+		if m.from == from {
+			return m, true
+		}
+	}
+
+	return migration{}, false
+}
+
+// MigrateDatabase upgrades the database to dbVersion and returns the applied steps (e.g. "v1.1 -> v2.2").
+// Each step runs in its own transaction, so a failed step leaves the database at the previous version.
+func MigrateDatabase() []string {
+	if DB == nil {
+		openDatabase()
+	}
+
+	var applied []string
+	version := GetDatabaseVersion()
+
+	for version != dbVersion {
+		step, found := findMigration(version)
+		if !found {
+			helpers.PrintError(true, "No migration available from database version "+version)
+		}
+
+		tx, err := DB.Begin()
+		if err != nil {
+			helpers.PrintError(true, "Failed to start migration ("+err.Error()+")")
+		}
+
+		queries := append(append([]string{}, step.queries...), `UPDATE keys SET value = '`+step.to+`' WHERE name = 'db_version';`)
+		for _, query := range queries {
+			if _, err = tx.Exec(query); err != nil {
+				tx.Rollback()
+				helpers.PrintError(true, "Migration "+step.from+" -> "+step.to+" failed ("+err.Error()+")")
+			}
+		}
+
+		if err = tx.Commit(); err != nil {
+			helpers.PrintError(true, "Failed to commit migration "+step.from+" -> "+step.to+" ("+err.Error()+")")
+		}
+
+		applied = append(applied, step.from+" -> "+step.to)
+		version = step.to
+	}
+
+	return applied
 }
 
 
@@ -292,7 +396,7 @@ func GetScanRes(scanName string, start string, end string) []helpers.ScanRes {
 	var scanRes []helpers.ScanRes
 
 	query := `
-	SELECT generated, passed
+	SELECT generated, passed, error_type, reason
 	FROM history
 	WHERE scan_name = ? AND generated BETWEEN ? AND ?
 	ORDER BY generated ASC;
@@ -306,12 +410,15 @@ func GetScanRes(scanName string, start string, end string) []helpers.ScanRes {
 
 	for rows.Next() {
 		var res helpers.ScanRes
+		var errorType, reason sql.NullString
 
-		err = rows.Scan(&res.Generated, &res.Passed)
+		err = rows.Scan(&res.Generated, &res.Passed, &errorType, &reason)
 		if err != nil {
 			helpers.PrintError(true, "Failed to scan data from database ("+err.Error()+")")
 		}
 
+		res.ErrorType = errorType.String
+		res.Reason = reason.String
 		scanRes = append(scanRes, res)
 	}
 
@@ -322,7 +429,7 @@ func GetScanRes(scanName string, start string, end string) []helpers.ScanRes {
 	return scanRes
 }
 
-func AddScanRes(scanName string, passed bool) {
+func AddScanRes(scanName string, passed bool, errorType string, reason string) {
 	if DB == nil {
 		connectDatabase()
 	}
@@ -330,11 +437,11 @@ func AddScanRes(scanName string, passed bool) {
 	daysToDelete := GetValue("delete_after")
 
 	insertQuery := `
-	INSERT INTO history (scan_name, passed, delete_after) 
-	VALUES (?, ?, datetime('now', '+' || ? || ' days'));
+	INSERT INTO history (scan_name, passed, error_type, reason, delete_after) 
+	VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), datetime('now', '+' || ? || ' days'));
 	`
 
-	_, err := DB.Exec(insertQuery, scanName, passed, daysToDelete)
+	_, err := DB.Exec(insertQuery, scanName, passed, errorType, reason, daysToDelete)
 	if err != nil {
 		helpers.PrintError(true, "Failed to insert data into database ("+err.Error()+")")
 	}
@@ -362,7 +469,7 @@ func GetScanNewest(scanName string) (helpers.ScanRes, bool) {
 	}
 
 	query := `
-	SELECT generated, passed
+	SELECT generated, passed, error_type, reason
 	FROM history
 	WHERE scan_name = ?
 	ORDER BY generated DESC
@@ -370,14 +477,18 @@ func GetScanNewest(scanName string) (helpers.ScanRes, bool) {
 	`
 
 	var res helpers.ScanRes
+	var errorType, reason sql.NullString
 
-	err := DB.QueryRow(query, scanName).Scan(&res.Generated, &res.Passed)
+	err := DB.QueryRow(query, scanName).Scan(&res.Generated, &res.Passed, &errorType, &reason)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return helpers.ScanRes{}, false
 		}
 		helpers.PrintError(true, "Failed to get data from database ("+err.Error()+")")
 	}
+
+	res.ErrorType = errorType.String
+	res.Reason = reason.String
 
 	return res, true
 }

@@ -26,6 +26,8 @@ type Scan struct {
 type ScanRes struct {
 	Generated string
 	Passed    bool
+	ErrorType string // empty when the scan passed
+	Reason    string // empty when the scan passed
 }
 
 func PrintInfo(info string) {
@@ -70,6 +72,15 @@ func BoolToState(state bool) string {
 	}
 
 	return "\033[0;31mFailed\033[0m"
+}
+
+// ResultState formats a scan result for output, appending the failure reason if there is one.
+func ResultState(passed bool, reason string) string {
+	if !passed && reason != "" {
+		return BoolToState(passed) + ": " + reason
+	}
+
+	return BoolToState(passed)
 }
 
 func ArgsMatch(args []string, expectedArgs []string) bool {
