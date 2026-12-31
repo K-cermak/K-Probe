@@ -99,6 +99,11 @@ Then add a line such as:
 
 This will run all scans every 5 minutes.
 
+- To debug a single scan, run it with detailed output (status code, response body, variable values and the expression evaluation):
+```
+kprobe test scan <scan_name>
+```
+
 
 
 <br>
@@ -114,7 +119,9 @@ This will run all scans every 5 minutes.
     "time": "2025-01-01 01:23:59",
     "scan_name": "scan_name",
     "check": "2025-01-01T00:20:02Z",
-    "status": "true"
+    "status": "false",
+    "error_type": "expression",
+    "reason": "Expression failed: cpu < 80 is false (cpu = 92)"
 }
 ```
 
@@ -125,6 +132,31 @@ This will run all scans every 5 minutes.
 | `scan_name` | Name of the requested scan |
 | `check` | Last scan execution time (ISO 8601) |
 | `status` | `"true"` if the scan passed, `"false"` if it failed |
+| `error_type` | Type of the failure (see below), empty if the scan passed |
+| `reason` | Human-readable failure reason, empty if the scan passed. Only included when `api_show_reason` is enabled |
+
+- Failure types (`error_type`):
+
+| Type | Meaning |
+|---|---|
+| `timeout` | The HTTP request or reading the response timed out |
+| `dns` | The hostname could not be resolved |
+| `connection` | The connection failed (refused, reset, host or network unreachable) |
+| `tls` | TLS handshake or certificate verification failed |
+| `request` | The HTTP request failed for another reason |
+| `body` | The response body could not be read |
+| `status_code` | The response status code is not among the expected ones |
+| `variable` | A variable could not be evaluated (invalid JSON, JSON path not found, value is not a number) |
+| `expression` | The expression evaluated to false or is invalid |
+| `packet_loss` | Too many ping packets were lost or answered after the timeout |
+| `ping` | The ping could not be run (e.g. missing permissions) |
+| `config` | The scan configuration or a key value is invalid |
+
+- The failure reason is always stored in the history and shown by `kprobe state` and `kprobe history`. In the API it is hidden by default, because it may reveal internal details such as hostnames or IP addresses. To include it, run:
+```
+kprobe keys set api_show_reason true
+sudo kprobe api restart
+```
 
 - Your monitoring tool (such as Uptime Kuma) must be able to reach the API server. Depending on your network, you can achieve this with a reverse proxy, port forwarding or a VPN tunnel.
 - To change the API port, run:
@@ -144,6 +176,7 @@ sudo kprobe api restart
     - <b>Keyword:</b> `"status":"true"`
 
 - Uptime Kuma will then query the K-Probe API at regular intervals and send notifications whenever a scan fails.
+- To find out why a scan failed, run `kprobe state` on the probe, or enable `api_show_reason` (see [API, Reverse Proxy](#api-reverse-proxy)).
 
 <br>
 <br>
@@ -166,7 +199,7 @@ kprobe scan <type>
 ```
 kprobe state
 ```
-- Show the latest result of each scan.
+- Show the latest result of each scan, including the failure reason.
 
 <br>
 <br>
@@ -174,7 +207,7 @@ kprobe state
 ```
 kprobe history <scan_name> <from> <to>
 ```
-- View the history of the specified scan.
+- View the history of the specified scan, including failure reasons.
 - For `<from>` and `<to>`, use the format `YYYY-MM-DD HH:MM:SS`.
 
 <br>
@@ -186,6 +219,12 @@ kprobe db init
 - Initialize the database.
 - This runs automatically during package installation.
 - If you need to run it manually, use `sudo` (the database is stored in `/opt/kprobe/`).
+
+```
+sudo kprobe db migrate
+```
+- Upgrade the database to the current version after an application upgrade.
+- Your configuration, keys and scan history are kept.
 
 ```
 sudo kprobe db reset
@@ -247,6 +286,12 @@ kprobe test http <address> <timeout_ms>
 - Send an HTTP request to the specified address.
 - The timeout is in milliseconds.
 
+```
+kprobe test scan <scan_name>
+```
+- Run the specified scan with detailed output, including the status code, response body, variable values and the expression evaluation.
+- The result is not saved to the history.
+
 <br>
 <br>
 
@@ -299,6 +344,16 @@ kprobe help
 <br>
 
 ## Migration
+
+### From K-Probe 2.0.X / 2.1.X to K-Probe 2.2.0
+K-Probe 2.2.0 stores the failure reason of each scan, so the database has to be upgraded. Your configuration, keys and scan history are kept.
+
+1. **Install the new package**: Download and install the new package (`.deb` or `.rpm`) following the [Installation](#installation) guide.
+2. **Migrate the database**: Until you do, scans and the API return an error about an outdated database.
+   ```bash
+   sudo kprobe db migrate
+   ```
+3. **Optional – show failure reasons in the API**: See [API, Reverse Proxy](#api-reverse-proxy).
 
 ### From Uptime Kuma Probe Extension (1.0.X) to K-Probe (2.0.0)
 K-Probe does not include an automatic migration tool, so the configuration has to be migrated manually:
