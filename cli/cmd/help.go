@@ -35,6 +35,8 @@ func PrintHelp() {
 
 	fmt.Println("\n \033[1m-> db init\033[0m")
 	fmt.Println("    \033[3mInitialize the database.\033[0m")
+	fmt.Println(" \033[1m-> db migrate\033[0m")
+	fmt.Println("    \033[3mUpgrade the database to the current version after an application upgrade.\033[0m")
 	fmt.Println(" \033[1m-> db reset\033[0m")
 	fmt.Println("    \033[3mReset the database. This deletes all data!\033[0m")
 
@@ -61,6 +63,9 @@ func PrintHelp() {
 	fmt.Println(" \033[1m-> test http <address> <timeout_ms>\033[0m")
 	fmt.Println("    \033[3mSend an HTTP request to the specified address.\033[0m")
 	fmt.Println("    \033[3mThe timeout is in milliseconds.\033[0m")
+	fmt.Println(" \033[1m-> test scan <scan_name>\033[0m")
+	fmt.Println("    \033[3mRun the specified scan with detailed output, including variable values and the expression evaluation.\033[0m")
+	fmt.Println("    \033[3mThe result is not saved to the history.\033[0m")
 
 	fmt.Println("\n \033[1m-> api test [service|http]\033[0m")
 	fmt.Println("    \033[3mCheck the API service.\033[0m")

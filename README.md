@@ -35,6 +35,7 @@
 - **ICMP Ping Checks**: Monitor device availability with customizable timeouts and retry counts.
 - **HTTP/HTTPS Scans**: Check web interfaces with timeout limits, expected HTTP status codes, and advanced response validation.
 - **Dynamic Expression Engine**: Extract and evaluate variables from HTTP responses using JSON paths, boolean keywords, and logical operators (`&&`, `||`, `!`, comparisons).
+- **Failure Diagnostics**: Every failed scan records why it failed – a timeout, DNS or TLS error, an unexpected status code, or the exact part of the expression that did not hold.
 - **Simple Web Editor & CLI**: A minimal web-based configuration editor and a full-featured CLI to manage everything easily.
 - **Standalone API Server**: A dedicated, lightweight API service to fetch scan results on demand.
 

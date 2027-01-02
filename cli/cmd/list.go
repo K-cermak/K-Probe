@@ -21,7 +21,7 @@ func ViewCurrentState() {
 		if !success {
 			fmt.Println(" -> No results yet")
 		} else {
-			fmt.Println(" -> " + helpers.BoolToState(state.Passed) + " (" + state.Generated + ")")
+			fmt.Println(" -> " + stateLine(state))
 		}
 	}
 }
@@ -36,6 +36,15 @@ func ViewScanInfo(scanName string, start string, end string) {
 
 	fmt.Println("\033[1mShowing history for scan " + scanName + " from " + start + " to " + end + ":\033[0m")
 	for _, res := range data {
-		fmt.Println(" -> " + helpers.BoolToState(res.Passed) + " (" + res.Generated + ")")
+		fmt.Println(" -> " + stateLine(res))
 	}
+}
+
+func stateLine(res helpers.ScanRes) string {
+	line := helpers.BoolToState(res.Passed) + " (" + res.Generated + ")"
+	if !res.Passed && res.Reason != "" {
+		line += ": " + res.Reason
+	}
+
+	return line
 }

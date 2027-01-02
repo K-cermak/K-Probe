@@ -30,6 +30,24 @@ func InitDatabase() {
 	helpers.PrintInfo("Run <sudo kprobe api restart> to apply the changes")
 }
 
+func MigrateDatabase() {
+	version := db.GetDatabaseVersion()
+	if version == db.CurrentVersion() {
+		helpers.PrintSuccess("Database is already up to date (" + version + ")")
+		return
+	}
+
+	if !db.CanMigrate(version) {
+		helpers.PrintError(true, "Database version "+version+" cannot be migrated to "+db.CurrentVersion()+". Run <kprobe db reset> to reinitialize the database.")
+	}
+
+	helpers.PrintInfo("Migrating database from " + version + " to " + db.CurrentVersion())
+	for _, step := range db.MigrateDatabase() {
+		helpers.PrintSuccess("Applied migration " + step)
+	}
+	helpers.PrintSuccess("Database migrated successfully")
+}
+
 func ResetDatabase() {
 	if !db.DatabaseExist() {
 		helpers.PrintError(true, "Database does not exist. Did you mean <kprobe db init>?")

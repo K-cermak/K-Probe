@@ -17,6 +17,9 @@ type StatusResponse struct {
 	ScanName  string `json:"scan_name"`
 	ScanTime  string `json:"check"`
 	Status    string `json:"status"`
+	ErrorType string `json:"error_type"`
+	// A pointer, so the field is left out entirely unless api_show_reason is enabled
+	Reason *string `json:"reason,omitempty"`
 }
 
 func ServeEditor(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +40,7 @@ func ServeEditor(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, htmlPath)
 }
 
-func ServeStatus(w http.ResponseWriter, r *http.Request, probeName string) {
+func ServeStatus(w http.ResponseWriter, r *http.Request, probeName string, showReason bool) {
 	scanName := chi.URLParam(r, "scan_name")
 	data, correct := db.GetScanNewest(scanName)
 	if correct == db.DB_CONNECTION_FAILED {
@@ -49,6 +52,19 @@ func ServeStatus(w http.ResponseWriter, r *http.Request, probeName string) {
 			"time":      helpers.GetCurrTime(),
 			"error":     500,
 			"message":   "Internal server error",
+		}
+		json.NewEncoder(w).Encode(jsonResponse)
+		return
+	}
+
+	if correct == db.DB_VERSION_MISMATCH {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		jsonResponse := map[string]interface{}{
+			"probe_name": probeName,
+			"time":       helpers.GetCurrTime(),
+			"error":      500,
+			"message":    "Database is outdated, run 'kprobe db migrate' on the probe",
 		}
 		json.NewEncoder(w).Encode(jsonResponse)
 		return
@@ -74,9 +90,17 @@ func ServeStatus(w http.ResponseWriter, r *http.Request, probeName string) {
 		ScanName:  scanName,
 		ScanTime:  data.Generated,
 		Status:    helpers.BoolToString(data.Passed),
+		ErrorType: data.ErrorType,
+	}
+
+	if showReason {
+		resp.Reason = &data.Reason
 	}
 
 	helpers.PrintSuccess("Served status for scan " + scanName)
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(resp)
+	encoder := json.NewEncoder(w)
+	// Reasons contain operators such as "<", which would otherwise be escaped to \u003c
+	encoder.SetEscapeHTML(false)
+	encoder.Encode(resp)
 }

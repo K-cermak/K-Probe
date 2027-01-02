@@ -36,6 +36,14 @@ func main() {
 		allowedEditor = "true"
 	}
 
+	// Off by default, because failure reasons may reveal internal hostnames or IP addresses
+	showReason, ok := db.GetValue("api_show_reason")
+	if ok != db.RES_OK {
+		helpers.PrintError("Failed to get api_show_reason from database (" + ok + ")")
+		helpers.PrintWarning("Hiding failure reasons by default")
+		showReason = "false"
+	}
+
 	r := chi.NewRouter()
 
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +60,7 @@ func main() {
 		r.Get("/editor", endpoints.ServeEditor)
 	}
 	r.Get("/status/{scan_name}", func(w http.ResponseWriter, r *http.Request) {
-		endpoints.ServeStatus(w, r, ProbeName)
+		endpoints.ServeStatus(w, r, ProbeName, showReason == "true")
 	})
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
